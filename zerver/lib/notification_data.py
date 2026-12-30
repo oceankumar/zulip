@@ -1,11 +1,14 @@
 import math
 from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+
+from django.db.models import OuterRef, Subquery
 
 from zerver.lib.mention import MentionData
+from zerver.lib.topic import DB_TOPIC_NAME
 from zerver.lib.user_groups import get_user_group_member_ids
-from zerver.models import NamedUserGroup, UserProfile, UserTopic
+from zerver.models import Message, NamedUserGroup, UserProfile, UserTopic
 from zerver.models.scheduled_jobs import NotificationTriggers
 
 
@@ -317,6 +320,53 @@ def user_allows_notifications_in_StreamTopic(
         return stream_specific_setting
 
     return global_setting
+
+
+def get_channel_notifiable_message_ids(
+    user_profile: UserProfile,
+    message_ids: Collection[int],
+    notification_type: Literal["email", "push"],
+) -> set[int]:
+    if notification_type == "email":
+        subscription_field = "recipient__subscription__email_notifications"
+        default = user_profile.enable_stream_email_notifications
+    else:
+        subscription_field = "recipient__subscription__push_notifications"
+        default = user_profile.enable_stream_push_notifications
+
+    topic_policy = UserTopic.objects.filter(
+        user_profile=user_profile,
+        recipient_id=OuterRef("recipient_id"),
+        topic_name__iexact=OuterRef(DB_TOPIC_NAME),
+    ).values("visibility_policy")
+    preferences = (
+        Message.objects.filter(
+            id__in=message_ids,
+            is_channel_message=True,
+            recipient__subscription__user_profile=user_profile,
+            recipient__subscription__active=True,
+        )
+        .annotate(current_topic_policy=Subquery(topic_policy[:1]))
+        .values_list(
+            "id",
+            "recipient__subscription__is_muted",
+            "current_topic_policy",
+            subscription_field,
+        )
+    )
+    return {
+        message_id
+        for message_id, stream_is_muted, visibility_policy, channel_setting in preferences
+        if user_allows_notifications_in_StreamTopic(
+            stream_is_muted,
+            visibility_policy
+            if visibility_policy is not None
+            else UserTopic.VisibilityPolicy.INHERIT,
+            channel_setting,
+            default,
+            channel_specific_setting_overrides_mute=False,
+        )
+    }
 
 
 def get_user_group_mentions_data(

@@ -48,7 +48,10 @@ from zerver.lib.message import (
     access_message_and_usermessage,
     direct_message_group_users,
 )
-from zerver.lib.notification_data import get_mentioned_user_group
+from zerver.lib.notification_data import (
+    get_channel_notifiable_message_ids,
+    get_mentioned_user_group,
+)
 from zerver.lib.remote_server import (
     PushNotificationBouncerError,
     PushNotificationBouncerRetryLaterError,
@@ -1784,6 +1787,11 @@ def handle_push_notification(user_profile_id: int, missed_message: dict[str, Any
         if user_message is not None:
             # If the user has read the message already, don't push-notify.
             if user_message.flags.read or user_message.flags.active_mobile_push_notification:
+                return
+
+            if missed_message["trigger"] == NotificationTriggers.STREAM_PUSH and (
+                not get_channel_notifiable_message_ids(user_profile, [message.id], "push")
+            ):
                 return
 
             # Otherwise, we mark the message as having an active mobile

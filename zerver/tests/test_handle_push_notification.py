@@ -688,16 +688,23 @@ class HandlePushNotificationTest(PushNotificationTestCase):
         test_end_to_end(missed_message, db_query_count=8)
 
         # Channel message
-        # 2 extra queries than 1:1 DM
+        # Two additional queries compared to a 1:1 DM.
         # 1 : fetch Stream in `access_message_and_usermessage` codepath
+        # 1 : recheck the saved channel trigger against current preferences
         # 1 : fetch Stream in `get_message_payload` (TODO: we can avoid this)
         # `check_can_access_user` adds no query here because the sender is the
         # recipient themselves, so it short-circuits before any DB access.
         channel = get_stream("Denmark", realm)
+        do_change_user_setting(
+            self.user_profile,
+            "enable_stream_push_notifications",
+            True,
+            acting_user=self.user_profile,
+        )
         message = self.get_message(Recipient.STREAM, channel.id, realm.id)
         UserMessage.objects.create(user_profile=self.user_profile, message=message)
         missed_message = {"message_id": message.id, "trigger": NotificationTriggers.STREAM_PUSH}
-        test_end_to_end(missed_message, db_query_count=9)
+        test_end_to_end(missed_message, db_query_count=10)
 
         # Channel message: private channel + user-group mention
         # 3 extra queries than prev:

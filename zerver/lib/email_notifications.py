@@ -29,7 +29,10 @@ from zerver.lib.display_recipient import get_display_recipient
 from zerver.lib.markdown.fenced_code import FENCE_RE
 from zerver.lib.message import bulk_access_messages
 from zerver.lib.message_cache import MessageDict
-from zerver.lib.notification_data import get_mentioned_user_group
+from zerver.lib.notification_data import (
+    get_channel_notifiable_message_ids,
+    get_mentioned_user_group,
+)
 from zerver.lib.queue import queue_event_on_commit
 from zerver.lib.send_email import FromAddress, send_future_email
 from zerver.lib.soft_deactivation import soft_reactivate_if_personal_notification
@@ -708,6 +711,23 @@ def handle_missedmessage_emails(
         # send any missed message emails until they add an email to their account,
         # e.g., they receive a direct message from the Welcome or Notification bot.
         return
+
+    channel_email_ids = {
+        message_id
+        for message_id, data in message_ids.items()
+        if data.trigger == NotificationTriggers.STREAM_EMAIL
+    }
+    if channel_email_ids:
+        suppressed_ids = channel_email_ids - get_channel_notifiable_message_ids(
+            user_profile, channel_email_ids, "email"
+        )
+        # Suppressed messages can still appear as conversation context, but
+        # they don't count toward the batch or supply a notification trigger.
+        message_ids = {
+            message_id: data
+            for message_id, data in message_ids.items()
+            if message_id not in suppressed_ids
+        }
 
     # Note: This query structure automatically filters out any
     # messages that were permanently deleted, since those would now be

@@ -14,6 +14,7 @@ from analytics.models import RealmCount
 from corporate.lib.stripe import BillingUserCounts
 from zerver.actions.realm_settings import do_set_realm_property
 from zerver.actions.user_groups import check_add_user_group
+from zerver.actions.user_settings import do_change_user_setting
 from zerver.lib.avatar import absolute_avatar_url
 from zerver.lib.devices import b64encode_token_id_int
 from zerver.lib.exceptions import MissingRemoteRealmError
@@ -142,16 +143,18 @@ class SendPushNotificationTest(E2EEPushNotificationTestCase):
         test_end_to_end(missed_message, db_query_count=9)
 
         # Channel message
-        # 2 extra queries than 1:1 DM
+        # Three additional queries compared to a 1:1 DM.
         # 1 : fetch Stream in `access_message_and_usermessage` codepath
         # 1 : query NamedUserGroup in `check_can_access_user` codepath
+        # 1 : recheck the saved channel trigger against current preferences
         # 1 : fetch Stream in `get_message_payload` (TODO: we can avoid this)
         # -1 : `get_display_recipient` not needed
+        do_change_user_setting(hamlet, "enable_stream_push_notifications", True, acting_user=hamlet)
         message_id = self.send_stream_message(
             aaron, "Verona", skip_capture_on_commit_callbacks=True
         )
         missed_message = {"message_id": message_id, "trigger": NotificationTriggers.STREAM_PUSH}
-        test_end_to_end(missed_message, db_query_count=11)
+        test_end_to_end(missed_message, db_query_count=12)
 
         # Channel message: private channel + user-group mention
         # 3 extra queries than prev:

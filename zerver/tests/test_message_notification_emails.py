@@ -33,7 +33,7 @@ from zerver.lib.email_notifications import (
 from zerver.lib.emoji import get_emoji_file_name
 from zerver.lib.send_email import FromAddress
 from zerver.lib.test_classes import ZulipTestCase
-from zerver.models import Message, UserMessage, UserProfile, UserTopic
+from zerver.models import Message, Subscription, UserMessage, UserProfile, UserTopic
 from zerver.models.realm_emoji import get_name_keyed_dict_for_active_realm_emoji
 from zerver.models.realms import get_realm
 from zerver.models.recipients import Recipient, get_or_create_direct_message_group
@@ -146,6 +146,14 @@ class TestMessageNotificationEmails(ZulipTestCase):
     def _get_tokens(self) -> list[str]:
         return ["mm" + str(random.getrandbits(32)) for _ in range(30)]
 
+    def enable_channel_email_for_fixture(self, user: UserProfile, recipient_id: int | None) -> None:
+        # These rendering tests construct the queued STREAM_EMAIL reason directly.
+        assert recipient_id is not None
+        updated = Subscription.objects.filter(
+            user_profile=user, recipient_id=recipient_id, active=True
+        ).update(email_notifications=True)
+        self.assertEqual(updated, 1)
+
     def _test_cases(
         self,
         msg_id: int,
@@ -158,6 +166,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
         mentioned_user_group_id: int | None = None,
     ) -> None:
         hamlet = self.example_user("hamlet")
+        if trigger == NotificationTriggers.STREAM_EMAIL:
+            message = Message.objects.get(id=msg_id)
+            self.enable_channel_email_for_fixture(hamlet, message.recipient_id)
         tokens = self._get_tokens()
         with patch("zerver.lib.email_mirror.generate_missed_message_token", side_effect=tokens):
             self.handle_missedmessage_emails(
@@ -961,6 +972,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
 
     def test_followed_topic_notify_over_stream_message_notify_priority(self) -> None:
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Denmark", hamlet.realm).recipient_id
+        )
         othello = self.example_user("othello")
 
         stream_mentioned_message_id = self.send_stream_message(othello, "Denmark", "0")
@@ -1328,6 +1342,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
 
     def test_sender_name_in_missed_message(self) -> None:
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Verona", hamlet.realm).recipient_id
+        )
         msg_id_1 = self.send_stream_message(
             self.example_user("iago"), "Denmark", "@**King Hamlet**"
         )
@@ -1492,6 +1509,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
 
     def test_multiple_stream_messages(self) -> None:
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Denmark", hamlet.realm).recipient_id
+        )
         othello = self.example_user("othello")
         iago = self.example_user("iago")
 
@@ -1522,6 +1542,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
     def test_multiple_stream_messages_and_mentions(self) -> None:
         """Subject should be stream name and topic as usual."""
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Denmark", hamlet.realm).recipient_id
+        )
         msg_id_1 = self.send_stream_message(self.example_user("iago"), "Denmark", "Regular message")
         msg_id_2 = self.send_stream_message(
             self.example_user("othello"), "Denmark", "@**King Hamlet**"
@@ -1570,6 +1593,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
     def test_stream_mentions_multiple_people(self) -> None:
         """Subject should be stream name and topic as usual."""
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Denmark", hamlet.realm).recipient_id
+        )
         cordelia = self.example_user("cordelia")
 
         self.subscribe(cordelia, "Denmark")
@@ -1597,6 +1623,9 @@ class TestMessageNotificationEmails(ZulipTestCase):
     def test_multiple_stream_messages_different_topics(self) -> None:
         """Should receive separate emails for each topic within a stream."""
         hamlet = self.example_user("hamlet")
+        self.enable_channel_email_for_fixture(
+            hamlet, get_stream("Denmark", hamlet.realm).recipient_id
+        )
         msg_id_1 = self.send_stream_message(self.example_user("othello"), "Denmark", "Message1")
         msg_id_2 = self.send_stream_message(
             self.example_user("iago"), "Denmark", "Message2", topic_name="test2"
